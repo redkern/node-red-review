@@ -62,7 +62,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" redkern-node-red-review-*.tgz --prerelease --title "$GITHUB_REF_NAME" --notes-file notes.md
       - name: Publish stable to npm
         if: ${{ !contains(github.ref_name, '-') }}
-        run: env -u NODE_AUTH_TOKEN npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: npm publish --access public --provenance
       - name: Stable GitHub release
         if: ${{ !contains(github.ref_name, '-') }}
         env:
