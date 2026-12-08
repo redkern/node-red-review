@@ -16,6 +16,11 @@ module.exports = function startPlugin(RED) {
       res.type('application/javascript');
       fs.createReadStream(diffBrowser).pipe(res);
     });
+    const diffWorker = path.join(__dirname, 'lib', 'diff.worker.js');
+    RED.httpAdmin.get('/redkern/review/diff.worker.js', (req, res) => {
+      res.type('application/javascript');
+      fs.createReadStream(diffWorker).pipe(res);
+    });
   }
 
   RED.log?.info?.('[redkern:review] plugin ready');

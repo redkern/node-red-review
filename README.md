@@ -5,7 +5,8 @@ In-editor review mode for Node-RED. It compares the current editor state with th
 ## Baselines
 
 - `deployed` — deployed `/flows` state (available without Projects)
-- `HEAD` and `commit` — reserved for Projects integration
+- `HEAD` — active Project's `flows.json` at HEAD
+- `commit` — selected commit from active Project history
 
 ## Editor
 

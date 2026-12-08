@@ -66,3 +66,18 @@ test('RVW-DIFF-5: 20,000 nodes compare within the reference threshold', {timeout
   assert.equal(result.changes.length, 0);
   assert.ok(elapsedMs < 1000, `20k diff took ${elapsedMs.toFixed(1)}ms`);
 });
+
+test('RVW-UI-3: changed properties include safe before and after values', () => {
+  const result = diffFlows(
+    [{id: 'n1', type: 'change', z: 'tab1', name: 'Old', credentials: {token: 'hidden'}}],
+    [{id: 'n1', type: 'change', z: 'tab1', name: 'New', credentials: {token: 'also-hidden'}}]
+  );
+  assert.deepEqual(result.changes[0].propertyDiff.name, {before: 'Old', after: 'New'});
+  assert.doesNotMatch(JSON.stringify(result), /hidden|token/);
+});
+
+test('RVW-DIFF-3: removed tab is reported in tab summary', () => {
+  const result = diffFlows([{id: 'tab1', type: 'tab', label: 'Deleted'}], []);
+  assert.equal(result.tabs.length, 1);
+  assert.deepEqual(result.tabs[0].properties, ['removed']);
+});

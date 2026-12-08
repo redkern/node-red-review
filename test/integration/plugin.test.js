@@ -19,6 +19,7 @@ test('RVW-BASE-1/2/3: plugin registers, baseline route is readable, and credenti
   assert.equal(result.version, require('../../package.json').version);
   assert.deepEqual(registered[0][0], 'redkern-node-red-review');
   assert.equal(routes.has('/redkern/review/diff.js'), true);
+  assert.equal(routes.has('/redkern/review/diff.worker.js'), true);
   assert.match(logs[0], /^\[redkern:review\]/);
 
   const bundle = fs.readFileSync(require.resolve('../../lib/diff.browser.js'), 'utf8');
