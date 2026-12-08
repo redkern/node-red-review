@@ -1,0 +1,32 @@
+{
+  "review": {
+    "label": "Ревʼю",
+    "name": "Ревʼю",
+    "summary": "Зміни",
+    "tabs": "Вкладки / підфлоу",
+    "nodes": "Ноди",
+    "properties": "Змінені властивості",
+    "empty": "Змін немає",
+    "copied": "Підсумок скопійовано",
+    "copyFailed": "Не вдалося скопіювати підсумок",
+    "loadFailed": "Не вдалося завантажити baseline",
+    "projectsRequired": "Для HEAD і коміту потрібен Projects",
+    "baselineLabel": "Базовий стан",
+    "commitLabel": "Коміт",
+    "nodeTypeLabel": "Тип ноди",
+    "deployed": "Задеплоєне",
+    "head": "HEAD",
+    "commit": "Коміт",
+    "allTypes": "Усі типи",
+    "hideMoved": "Приховати переміщені",
+    "currentTab": "Поточна вкладка",
+    "copySummary": "Копіювати підсумок",
+    "deletedNodes": "Видалені ноди",
+    "atlasResources": "Ресурси Atlas",
+    "noAtlasDiff": "Змін задеплоєних ресурсів немає",
+    "atlasUnavailable": "Не вдалося отримати підсумок ресурсів Atlas",
+    "atlasUncommitted": "Незадеплоєні зміни не входять у підсумок ресурсів",
+    "tabChanges": "Зміни вкладок",
+    "changeCount": "Змін:"
+  }
+}

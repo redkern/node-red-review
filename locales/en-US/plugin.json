@@ -1,0 +1,32 @@
+{
+  "review": {
+    "label": "Review",
+    "name": "Review",
+    "summary": "Changes",
+    "tabs": "Tabs / subflows",
+    "nodes": "Nodes",
+    "properties": "Changed properties",
+    "empty": "No changes",
+    "copied": "Summary copied",
+    "copyFailed": "Could not copy the summary",
+    "loadFailed": "Could not load the baseline",
+    "projectsRequired": "HEAD and commit require Projects",
+    "baselineLabel": "Baseline",
+    "commitLabel": "Commit",
+    "nodeTypeLabel": "Node type",
+    "deployed": "Deployed",
+    "head": "HEAD",
+    "commit": "Commit",
+    "allTypes": "All types",
+    "hideMoved": "Hide moved",
+    "currentTab": "Current tab",
+    "copySummary": "Copy summary",
+    "deletedNodes": "Deleted nodes",
+    "atlasResources": "Atlas resources",
+    "noAtlasDiff": "No deployed resource differences",
+    "atlasUnavailable": "Atlas resource summary is unavailable",
+    "atlasUncommitted": "Undeployed changes are excluded from the resource summary",
+    "tabChanges": "Tab changes",
+    "changeCount": "Changes:"
+  }
+}

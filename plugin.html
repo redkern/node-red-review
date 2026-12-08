@@ -1,27 +1,35 @@
 <script type="text/javascript">
 (function () {
     RED.plugins.registerPlugin('redkern-node-red-review', {});
+    const plugin = RED.plugins.getPlugin('redkern-node-red-review');
+    const t = (key, params) => plugin._(`review.${key}`, params);
 
     const content = $('<div class="redkern-review"></div>');
     const summary = $('<div class="redkern-review-summary"></div>').appendTo(content);
     const toolbar = $('<div class="redkern-review-toolbar"></div>').appendTo(content);
-    const baselineSelect = $('<select aria-label="Baseline"></select>')
-        .append('<option value="deployed">deployed</option>');
+    const baselineSelect = $('<select></select>').attr('aria-label', t('baselineLabel'))
+        .append($('<option value="deployed">').text(t('deployed')));
     toolbar.append(baselineSelect);
-    const commitSelect = $('<select aria-label="Commit" class="hide"></select>').appendTo(toolbar);
-    const typeFilter = $('<select aria-label="Node type"></select>')
-        .append('<option value="">All types</option>').appendTo(toolbar);
-    const hideMoved = $('<label><input type="checkbox"> Hide moved</label>').appendTo(toolbar);
-    const currentTab = $('<label><input type="checkbox"> Current tab</label>').appendTo(toolbar);
-    toolbar.append($('<button type="button" class="red-ui-button">Copy summary</button>').on('click', copySummary));
+    const commitSelect = $('<select class="hide"></select>').attr('aria-label', t('commitLabel')).appendTo(toolbar);
+    const typeFilter = $('<select></select>').attr('aria-label', t('nodeTypeLabel'))
+        .append($('<option value="">').text(t('allTypes'))).appendTo(toolbar);
+    const hideMoved = $('<label>').append($('<input type="checkbox">')).append(` ${t('hideMoved')}`).appendTo(toolbar);
+    const currentTab = $('<label>').append($('<input type="checkbox">')).append(` ${t('currentTab')}`).appendTo(toolbar);
+    toolbar.append($('<button type="button" class="red-ui-button">').text(t('copySummary')).on('click', copySummary));
     const list = $('<div class="redkern-review-list"></div>').appendTo(content);
     const propertyPanel = $('<div class="redkern-review-properties"></div>').appendTo(content);
 
-    let result = {changes: [], tabs: [], summary: {added: 0, removed: 0, changed: 0, moved: 0, rewired: 0}};
+    let result = {changes: [], tabs: [], workspaces: [], summary: {added: 0, removed: 0, changed: 0, moved: 0, rewired: 0}};
     let atlasSummary = [];
+    let atlasSummaryError = false;
     let worker = null;
     let index = -1;
     let debounceTimer = null;
+    let diffRequestId = 0;
+    let commitRequestId = 0;
+    let annotationRegistered = false;
+    let activeProjectName = null;
+    const highlightedNodes = new Map();
 
     function sanitizeFlow(flows) {
         return (Array.isArray(flows) ? flows : []).map((node) => {
@@ -71,29 +79,45 @@
     }
 
     function diff() {
+        const requestId = ++diffRequestId;
         loadBaseline((before) => {
+            if (requestId !== diffRequestId) return;
             if (!before) {
-                summary.text(RED._('review.loadFailed'));
+                summary.text(t('loadFailed'));
                 list.empty();
+                RED.notify(t('loadFailed'), {type: 'error', timeout: 5000});
                 return;
             }
             const after = currentFlows();
             const runSync = () => {
-                if (!window.RedkernReviewDiff) return;
+                if (requestId !== diffRequestId) return;
+                if (!window.RedkernReviewDiff) {
+                    summary.text(t('loadFailed'));
+                    RED.notify(t('loadFailed'), {type: 'error', timeout: 5000});
+                    return;
+                }
                 result = window.RedkernReviewDiff.diffFlows(sanitizeFlow(before), after);
                 loadAtlasSummary();
                 render();
             };
             if (window.Worker) {
-                if (!worker) worker = new Worker('redkern/review/diff.worker.js');
+                if (!worker) {
+                    worker = new Worker('redkern/review/diff.worker.js');
+                    worker.onerror = (error) => {
+                        worker.terminate();
+                        worker = null;
+                        RED.notify(error.message || t('loadFailed'), {type: 'error', timeout: 5000});
+                        runSync();
+                    };
+                }
                 worker.onmessage = (event) => {
+                    if (event.data?.requestId !== diffRequestId) return;
                     if (!event.data?.ok) { runSync(); return; }
                     result = event.data.result;
                     loadAtlasSummary();
                     render();
                 };
-                worker.onerror = runSync;
-                worker.postMessage({before: sanitizeFlow(before), after});
+                worker.postMessage({requestId, before: sanitizeFlow(before), after});
             } else {
                 runSync();
             }
@@ -134,53 +158,90 @@
     function render() {
         const counts = result.summary;
         summary.empty();
-        $('<div>').text(`${RED._('review.summary')}: +${counts.added} ~${counts.changed} →${counts.moved} ↔${counts.rewired} −${counts.removed}`)
+        $('<div>').text(`${t('summary')}: +${counts.added} ~${counts.changed} →${counts.moved} ↔${counts.rewired} −${counts.removed}`)
             .appendTo(summary);
         list.empty();
         if (result.tabs.length) {
-            $('<div class="redkern-review-section">').text(RED._('review.tabs')).appendTo(list);
+            $('<div class="redkern-review-section">').text(t('tabs')).appendTo(list);
             result.tabs.forEach((tab) => {
                 $('<div class="redkern-review-row">').text(`${tab.name || tab.id} · ${tab.properties.join(', ')}`).appendTo(list);
             });
         }
-        if (baselineSelect.val() === 'HEAD') {
-            $('<div class="redkern-review-section">').text('Atlas resources').appendTo(list);
-            if (atlasSummary.length) {
+        if (baselineSelect.val() === 'HEAD' && (atlasSummary.length || atlasSummaryError)) {
+            $('<div class="redkern-review-section">').text(t('atlasResources')).appendTo(list);
+            if (atlasSummaryError) {
+                $('<div class="redkern-review-empty">').text(t('atlasUnavailable')).appendTo(list);
+            } else if (atlasSummary.length) {
                 atlasSummary.forEach((resource) =>
                     $('<div class="redkern-review-row">').text(`${resource.type}: ${resource.kind} ${resource.name}`).appendTo(list));
             } else {
-                $('<div class="redkern-review-empty">').text('No deployed resource differences').appendTo(list);
+                $('<div class="redkern-review-empty">').text(t('noAtlasDiff')).appendTo(list);
             }
-            $('<div class="redkern-review-empty">').text('Undeployed changes are excluded from the resource summary').appendTo(list);
-        }
-        const removed = filteredChanges().filter((change) =>
-            (Array.isArray(change.type) ? change.type : [change.type]).includes('removed'));
-        if (removed.length) {
-            $('<div class="redkern-review-section">').text('Deleted nodes').appendTo(list);
-            removed.forEach((change) =>
-                $('<div class="redkern-review-row">').text(`${change.name || change.id} · tab ${change.tab || ''} · x ${change.position?.x || 0}, y ${change.position?.y || 0}`).appendTo(list));
+            $('<div class="redkern-review-empty">').text(t('atlasUncommitted')).appendTo(list);
         }
         const changes = filteredChanges();
+        const removed = changes.filter((change) =>
+            (Array.isArray(change.type) ? change.type : [change.type]).includes('removed'));
+        if (removed.length) {
+            $('<div class="redkern-review-section">').text(t('deletedNodes')).appendTo(list);
+            removed.forEach((change) => renderChange(change, list, true));
+        }
         const selectedType = typeFilter.val();
         const types = [...new Set((result.changes || []).map((change) => change.nodeType).filter(Boolean))].sort();
         const oldType = selectedType;
         typeFilter.find('option:not(:first)').remove();
         types.forEach((type) => typeFilter.append($('<option>').val(type).text(type)));
         typeFilter.val(types.includes(oldType) ? oldType : '');
-        $('<div class="redkern-review-section">').text(`${RED._('review.nodes')} (${changes.length})`).appendTo(list);
+        const groups = new Map();
         changes.forEach((change) => {
-            const row = $('<div class="redkern-review-row redkern-review-change"></div>').appendTo(list);
-            $('<span>').addClass(`redkern-review-${primaryType(change)}`).text(change.name || change.id).appendTo(row);
-            $('<small>').text(` · ${Array.isArray(change.type) ? change.type.join(', ') : change.type}`).appendTo(row);
-            row.on('click', () => revealChange(change));
+            if (!groups.has(change.tab)) groups.set(change.tab, []);
+            groups.get(change.tab).push(change);
         });
-        if (!changes.length) $('<div class="redkern-review-empty">').text(RED._('review.empty')).appendTo(list);
+        const workspaceNames = new Map((result.workspaces || []).map((workspace) => [workspace.id, workspace.name]));
+        $('<div class="redkern-review-section">').text(`${t('nodes')} (${changes.length})`).appendTo(list);
+        for (const workspace of result.workspaces || []) {
+            const workspaceChanges = groups.get(workspace.id);
+            if (!workspaceChanges?.length) continue;
+            $('<div class="redkern-review-workspace">')
+                .text(`${workspace.name} · ${t('changeCount')} ${workspaceChanges.length}`)
+                .appendTo(list);
+            workspaceChanges.filter((change) => !removed.includes(change)).forEach((change) => renderChange(change, list));
+            groups.delete(workspace.id);
+        }
+        groups.forEach((workspaceChanges, tab) => {
+            $('<div class="redkern-review-workspace">')
+                .text(`${workspaceNames.get(tab) || workspaceChanges[0].tabName || tab} · ${t('changeCount')} ${workspaceChanges.length}`)
+                .appendTo(list);
+            workspaceChanges.filter((change) => !removed.includes(change)).forEach((change) => renderChange(change, list));
+        });
+        if (!changes.length && !result.tabs.length) $('<div class="redkern-review-empty">').text(t('empty')).appendTo(list);
         highlight(changes);
+    }
+
+    function renderChange(change, target, deleted) {
+        const row = $('<div class="redkern-review-row redkern-review-change"></div>')
+            .attr('data-review-index', result.changes.indexOf(change))
+            .toggleClass('redkern-review-deleted', !!deleted)
+            .appendTo(target);
+        $('<span>').addClass(`redkern-review-${primaryType(change)}`).text(change.name || change.id).appendTo(row);
+        $('<small>').text(` · ${Array.isArray(change.type) ? change.type.join(', ') : change.type}`).appendTo(row);
+        if (deleted) {
+            $('<small>').text(` · ${change.tabName || change.tab || ''} · x ${change.position?.x || 0}, y ${change.position?.y || 0}`).appendTo(row);
+        }
+        row.on('click', () => {
+            $('.redkern-review-change').removeClass('redkern-review-selected');
+            row.addClass('redkern-review-selected');
+            revealChange(change);
+        });
     }
 
     function revealChange(change) {
         if (RED.view && typeof RED.view.reveal === 'function') {
-            try { RED.view.reveal(change.id); } catch (_) {}
+            try {
+                RED.view.reveal(change.id);
+            } catch (error) {
+                RED.notify(error.message || t('loadFailed'), {type: 'error', timeout: 5000});
+            }
         }
         propertyPanel.empty();
         $('<div class="redkern-review-section">').text(change.name || change.id).appendTo(propertyPanel);
@@ -208,20 +269,37 @@
         const types = Array.isArray(change.type) ? change.type : [change.type];
         if (types.includes('changed') || types.includes('rewired')) {
             const details = ['<b>' + $('<span>').text(change.name || change.id).html() + '</b>'];
-            if (change.properties.length) details.push('<br>' + RED._('review.properties') + ': ' + change.properties.join(', '));
+            if (change.properties.length) details.push('<br>' + t('properties') + ': ' + change.properties.join(', '));
             RED.notify(details.join(''), {type: 'info', timeout: 4000});
         }
     }
 
     function highlight(changes) {
-        $('.redkern-review-added,.redkern-review-changed,.redkern-review-moved,.redkern-review-removed,.redkern-review-rewired')
-            .removeClass('redkern-review-added redkern-review-changed redkern-review-moved redkern-review-removed redkern-review-rewired');
+        highlightedNodes.clear();
         changes.forEach((change) => {
             if (!change.id) return;
-            const escaped = window.CSS && CSS.escape ? CSS.escape(change.id) : change.id.replace(/"/g, '\\"');
-            $(`[id="${escaped}"]`).addClass(`redkern-review-${primaryType(change)}`);
-            $(`[id="${escaped}"] rect`).css('stroke', typeColor(primaryType(change))).css('stroke-width', '3');
+            highlightedNodes.set(change.id, primaryType(change));
         });
+        if (!annotationRegistered && RED.view?.annotations?.register) {
+            RED.view.annotations.register('redkern-review', {
+                type: 'badge',
+                class: 'redkern-review-canvas-annotation',
+                align: 'right',
+                show: (node) => highlightedNodes.has(node.id),
+                refresh: () => true,
+                element: (node) => {
+                    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    circle.setAttribute('cx', 5);
+                    circle.setAttribute('cy', 0);
+                    circle.setAttribute('r', 5);
+                    circle.setAttribute('fill', typeColor(highlightedNodes.get(node.id)));
+                    return circle;
+                }
+            });
+            annotationRegistered = true;
+        } else if (annotationRegistered && typeof RED.view.redraw === 'function') {
+            RED.view.redraw();
+        }
     }
 
     function typeColor(type) {
@@ -237,21 +315,43 @@
         const changes = filteredChanges();
         if (!changes.length) return;
         index = (index + direction + changes.length) % changes.length;
-        revealChange(changes[index]);
-        $($('.redkern-review-change')[index]).trigger('redkern-review-selected');
+        const row = list.find(`[data-review-index="${result.changes.indexOf(changes[index])}"]`);
+        row.trigger('click');
+        if (row[0]?.scrollIntoView) row[0].scrollIntoView({block: 'nearest'});
     }
 
     function copySummary() {
+        if (!window.RedkernReviewDiff) {
+            RED.notify(t('loadFailed'), {type: 'error', timeout: 5000});
+            return;
+        }
         const text = window.RedkernReviewDiff.copySummary(result);
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text);
-        } else {
+        const fallbackCopy = () => {
             const textarea = $('<textarea>').css({position: 'fixed', opacity: 0}).val(text).appendTo('body');
             textarea[0].select();
-            document.execCommand('copy');
+            const copied = document.execCommand('copy');
             textarea.remove();
+            if (!copied) throw new Error(t('copyFailed'));
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+                RED.notify(t('copied'), {type: 'success', timeout: 2000});
+            }).catch(() => {
+                try {
+                    fallbackCopy();
+                    RED.notify(t('copied'), {type: 'success', timeout: 2000});
+                } catch (error) {
+                    RED.notify(error.message || t('copyFailed'), {type: 'error', timeout: 5000});
+                }
+            });
+            return;
         }
-        RED.notify(RED._('review.copied'), {type: 'success', timeout: 2000});
+        try {
+            fallbackCopy();
+            RED.notify(t('copied'), {type: 'success', timeout: 2000});
+        } catch (error) {
+            RED.notify(error.message || t('copyFailed'), {type: 'error', timeout: 5000});
+        }
     }
 
     function scheduleDiff() {
@@ -259,55 +359,101 @@
         debounceTimer = setTimeout(diff, 500);
     }
 
-    if (projectsAvailable()) {
-        baselineSelect.append('<option value="HEAD">HEAD</option>');
-        baselineSelect.append('<option value="commit">commit</option>');
+    function updateProjectBaselines() {
+        const project = projectsAvailable() ? RED.projects.getActiveProject() : null;
+        if (!project) {
+            activeProjectName = null;
+            baselineSelect.find('option[value="HEAD"], option[value="commit"]').remove();
+            baselineSelect.val('deployed').attr('title', t('projectsRequired'));
+            commitSelect.empty().addClass('hide');
+            scheduleDiff();
+            return;
+        }
+
+        const projectChanged = activeProjectName !== project.name;
+        activeProjectName = project.name;
+        baselineSelect.removeAttr('title');
+        if (!baselineSelect.find('option[value="HEAD"]').length) {
+            baselineSelect.append($('<option value="HEAD">').text(t('head')));
+        }
+        if (!baselineSelect.find('option[value="commit"]').length) {
+            baselineSelect.append($('<option value="commit">').text(t('commit')));
+        }
+        if (projectChanged) baselineSelect.val('HEAD');
         loadCommits();
-    } else {
-        baselineSelect.attr('title', RED._('review.projectsRequired'));
+        scheduleDiff();
     }
 
     function loadCommits() {
         if (!projectsAvailable()) return;
         const project = RED.projects.getActiveProject();
+        const requestId = ++commitRequestId;
         $.getJSON(`projects/${encodeURIComponent(project.name)}/commits`)
             .done((commits) => {
+                if (requestId !== commitRequestId || !projectsAvailable() ||
+                    RED.projects.getActiveProject().name !== project.name) return;
                 commitSelect.empty();
-                (Array.isArray(commits) ? commits : []).forEach((commit) => {
+                const list = Array.isArray(commits) ? commits : commits?.commits;
+                (Array.isArray(list) ? list : []).forEach((commit) => {
                     const sha = commit.sha || commit.id || commit.hash;
                     const label = commit.subject || commit.message || sha;
                     if (sha) commitSelect.append($('<option>').val(sha).text(`${sha.slice(0, 7)} ${label}`));
                 });
-            });
+                if (!Array.isArray(list)) {
+                    RED.notify(t('loadFailed'), {type: 'error', timeout: 5000});
+                }
+            })
+            .fail(() => RED.notify(t('loadFailed'), {type: 'error', timeout: 5000}));
     }
 
     function loadAtlasSummary() {
         atlasSummary = [];
+        atlasSummaryError = false;
         result.resources = [];
         if (baselineSelect.val() !== 'HEAD' || !projectsAvailable()) return;
         const project = RED.projects.getActiveProject();
         const base = `projects/${encodeURIComponent(project.name)}/files`;
-        $.getJSON(`${base}/HEAD/atlas/atlas.json`).done((headData) => {
-            let head;
-            try { head = JSON.parse(headData.content || '{}'); } catch (_) { return; }
-            $.getJSON(`${base}/_/atlas/atlas.json`).done((deployedData) => {
-                let deployed;
-                try { deployed = JSON.parse(deployedData.content || '{}'); } catch (_) { return; }
-                const map = (atlas) => new Map((atlas.resources || []).map((resource) =>
-                    [`${resource.kind}\u0000${resource.name}`, resource]));
-                const hm = map(head);
-                const dm = map(deployed);
-                const resources = [];
-                dm.forEach((resource, key) => {
-                    if (!hm.has(key)) resources.push({type: 'added', kind: resource.kind, name: resource.name});
+        $.getJSON(base).done((files) => {
+            if (!files || !Object.prototype.hasOwnProperty.call(files, 'atlas/atlas.json')) {
+                render();
+                return;
+            }
+            $.getJSON(`${base}/HEAD/atlas/atlas.json`).done((headData) => {
+                let head;
+                try {
+                    head = JSON.parse(headData.content || '{}');
+                } catch (_) {
+                    atlasSummaryError = true;
+                    render();
+                    return;
+                }
+                $.getJSON(`${base}/_/atlas/atlas.json`).done((deployedData) => {
+                    let deployed;
+                    try {
+                        deployed = JSON.parse(deployedData.content || '{}');
+                    } catch (_) {
+                        atlasSummaryError = true;
+                        render();
+                        return;
+                    }
+                    try {
+                        atlasSummary = window.RedkernReviewDiff.diffResources(head, deployed);
+                        result.resources = atlasSummary;
+                    } catch (_) {
+                        atlasSummaryError = true;
+                    }
+                    render();
+                }).fail(() => {
+                    atlasSummaryError = true;
+                    render();
                 });
-                hm.forEach((resource, key) => {
-                    if (!dm.has(key)) resources.push({type: 'removed', kind: resource.kind, name: resource.name});
-                });
-                atlasSummary = resources;
-                result.resources = resources;
+            }).fail(() => {
+                atlasSummaryError = true;
                 render();
             });
+        }).fail(() => {
+            atlasSummaryError = true;
+            render();
         });
     }
 
@@ -322,8 +468,7 @@
     typeFilter.on('change', render);
 
     RED.actions.add('redkern-review:toggle', function () {
-        if (content.closest('.red-ui-sidebar').length) RED.sidebar.show('redkern-review');
-        else RED.sidebar.show('redkern-review');
+        RED.sidebar.show('redkern-review');
         diff();
     });
     RED.actions.add('redkern-review:next', () => next(1));
@@ -332,8 +477,8 @@
 
     RED.sidebar.addTab({
         id: 'redkern-review',
-        label: RED._('review.label'),
-        name: RED._('review.name'),
+        label: t('label'),
+        name: t('name'),
         iconClass: 'fa fa-code-fork',
         content,
         pinned: true,
@@ -342,13 +487,23 @@
     });
 
     if (RED.events) {
+        if (typeof RED.events.on === 'function') {
+            RED.events.on('projects:load', updateProjectBaselines);
+            RED.events.on('project:change', updateProjectBaselines);
+        }
         ['nodes:add', 'nodes:remove', 'nodes:change', 'flows:change'].forEach((eventName) => {
             if (typeof RED.events.on === 'function') RED.events.on(eventName, scheduleDiff);
         });
     }
+    updateProjectBaselines();
 
     const diffScript = document.createElement('script');
     diffScript.src = 'redkern/review/diff.js';
+    diffScript.onload = scheduleDiff;
+    diffScript.onerror = () => {
+        summary.text(t('loadFailed'));
+        RED.notify(t('loadFailed'), {type: 'error', timeout: 5000});
+    };
     document.head.appendChild(diffScript);
 
     const style = document.createElement('style');
@@ -358,6 +513,10 @@
         '.redkern-review-summary{font-weight:bold;padding:6px;background:#f3f3f3;border-radius:3px}' +
         '.redkern-review-section{margin-top:10px;font-weight:bold}' +
         '.redkern-review-row{padding:5px 3px;border-bottom:1px solid #eee;cursor:pointer}' +
+        '.redkern-review-workspace{padding:7px 3px 4px;font-weight:bold;border-bottom:1px solid #ddd}' +
+        '.redkern-review-selected{outline:2px solid #4c78a8}' +
+        '.redkern-review-deleted{color:#d64545}' +
+        '.redkern-review-canvas-annotation circle{stroke:#fff;stroke-width:1}' +
         '.redkern-review-properties{margin-top:10px;border-top:1px solid #ddd;padding-top:6px}' +
         '.redkern-review-property{padding:5px 0;border-bottom:1px solid #eee}' +
         '.redkern-review-before{color:#d64545;white-space:pre-wrap}.redkern-review-after{color:#20a05a;white-space:pre-wrap}' +

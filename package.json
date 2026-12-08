@@ -1,6 +1,6 @@
 {
   "name": "@redkern/node-red-review",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "In-editor flow review and diff plugin for Node-RED",
   "license": "Apache-2.0",
   "author": "redkern <support@redkern.com>",
@@ -12,7 +12,13 @@
     "url": "https://github.com/redkern/node-red-review/issues"
   },
   "homepage": "https://github.com/redkern/node-red-review#readme",
-  "keywords": ["node-red", "review", "diff", "git", "flow"],
+  "keywords": [
+    "node-red",
+    "review",
+    "diff",
+    "git",
+    "flow"
+  ],
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -28,7 +34,7 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22 || ^24 || >=26"
   },
   "node-red": {
     "version": ">=4.1.0 <6.0.0",
@@ -47,19 +53,23 @@
     "SECURITY.md"
   ],
   "scripts": {
+    "build:browser": "node scripts/build-browser.js",
+    "validate:node-red": "npx --yes node-red-dev@0.1.6 validate",
     "test": "node --unhandled-rejections=strict --test test/unit/*.test.js",
     "test:integration": "node --unhandled-rejections=strict --test --test-concurrency=1 test/integration/*.test.js",
     "verify:requirements": "node scripts/check-req-ids.js",
     "check:editor": "node scripts/check-editor.js",
     "check:pack": "node scripts/check-pack.js",
-    "check": "npm run verify:requirements && npm test && npm run test:integration && npm run check:editor && npm run check:pack",
+    "check": "npm run verify:requirements && npm run validate:node-red && npm run build:browser && npm test && npm run test:integration && npm run check:editor && npm run check:pack",
     "check:release": "node scripts/check-release.js",
-    "prepublishOnly": "npm run check:release"
+    "prepublishOnly": "npm run check:release",
+    "prepack": "npm run build:browser"
   },
   "dependencies": {
-    "diff": "^8.0.2"
+    "diff": "^9.0.0"
   },
   "devDependencies": {
+    "esbuild": "^0.27.7",
     "node-red": "^5.0.9",
     "node-red-node-test-helper": "0.3.6"
   }

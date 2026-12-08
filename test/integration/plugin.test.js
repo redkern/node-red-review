@@ -3,8 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
 const startPlugin = require('../../plugin.js');
+const {diffFlows, diffResources} = require('../../lib/diff.js');
 
 test('RVW-BASE-1/2/3: plugin registers, baseline route is readable, and credentials stay outside route/state', () => {
   const registered = [];
@@ -21,6 +23,19 @@ test('RVW-BASE-1/2/3: plugin registers, baseline route is readable, and credenti
   assert.equal(routes.has('/redkern/review/diff.js'), true);
   assert.equal(routes.has('/redkern/review/diff.worker.js'), true);
   assert.match(logs[0], /^\[redkern:review\]/);
+  const response = {
+    type: (value) => {
+      assert.equal(value, 'application/javascript');
+      return response;
+    },
+    sendFile: (file, callback) => {
+      assert.ok(fs.existsSync(file));
+      callback();
+    }
+  };
+  for (const route of ['/redkern/review/diff.js', '/redkern/review/diff.worker.js']) {
+    routes.get(route)({}, response, (error) => assert.ifError(error));
+  }
 
   const bundle = fs.readFileSync(require.resolve('../../lib/diff.browser.js'), 'utf8');
   const context = vm.createContext({window: {}, globalThis: {}, console});
@@ -32,6 +47,22 @@ test('RVW-BASE-1/2/3: plugin registers, baseline route is readable, and credenti
   );
   assert.equal(output.changes.length, 1);
   assert.doesNotMatch(JSON.stringify(output), /password|one|two/);
+  const before = [
+    {id: 'tab-old', type: 'tab', label: 'Old'},
+    {id: 'n1', type: 'function', z: 'tab-old', func: 'return 1;', credentials: {password: 'secret'}},
+    {id: 'deleted-tab', type: 'tab', label: 'Removed'}
+  ];
+  const after = [
+    {id: 'tab-old', type: 'tab', label: 'Renamed'},
+    {id: 'n1', type: 'function', z: 'tab-old', x: 100, y: 120, func: 'return 2;', credentials: {password: 'other'}},
+    {id: 'new-node', type: 'inject', z: 'tab-old', x: 20, y: 30}
+  ];
+  assert.deepEqual(JSON.parse(JSON.stringify(context.window.RedkernReviewDiff.diffFlows(before, after))),
+    JSON.parse(JSON.stringify(diffFlows(before, after))));
+  const atlasBefore = {resources: [{kind: 'topic', name: 'legacy'}]};
+  const atlasAfter = {resources: [{kind: 'topic', name: 'orders'}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(context.window.RedkernReviewDiff.diffResources(atlasBefore, atlasAfter))),
+    diffResources(atlasBefore, atlasAfter));
 });
 
 test('RVW-DIFF-4/5: browser bundle line-diffs code and compares 20,000 nodes', {timeout: 2000}, () => {

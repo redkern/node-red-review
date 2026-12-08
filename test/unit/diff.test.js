@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { diffFlows, normalizeNode, copySummary } = require('../../lib/diff.js');
+const { diffFlows, diffResources, normalizeNode, copySummary } = require('../../lib/diff.js');
 
 test('RVW-DIFF-1: changed function produces exactly one changed node and text diff', () => {
   const before = [{id: 'tab1', type: 'tab', label: 'Main'}, {id: 'n1', type: 'function', z: 'tab1', name: 'One', func: 'return "a";'}];
@@ -80,4 +80,55 @@ test('RVW-DIFF-3: removed tab is reported in tab summary', () => {
   const result = diffFlows([{id: 'tab1', type: 'tab', label: 'Deleted'}], []);
   assert.equal(result.tabs.length, 1);
   assert.deepEqual(result.tabs[0].properties, ['removed']);
+});
+
+test('RVW-DIFF-3: new tabs are reported and node changes follow tab and canvas order', () => {
+  const before = [
+    {id: 'second', type: 'tab', label: 'Second'},
+    {id: 'first', type: 'tab', label: 'First'}
+  ];
+  const after = [
+    {id: 'second', type: 'tab', label: 'Second'},
+    {id: 'first', type: 'tab', label: 'First'},
+    {id: 'z-node', type: 'inject', z: 'second', x: 20, y: 40},
+    {id: 'b-node', type: 'inject', z: 'first', x: 20, y: 20},
+    {id: 'a-node', type: 'inject', z: 'first', x: 10, y: 20},
+    {id: 'new-tab', type: 'tab', label: 'New tab'}
+  ];
+  const result = diffFlows(before, after);
+  assert.deepEqual(result.tabs.find((tab) => tab.id === 'new-tab').properties, ['added']);
+  assert.deepEqual(result.changes.map((change) => change.id), ['z-node', 'a-node', 'b-node']);
+  assert.deepEqual(result.workspaces.map((workspace) => workspace.id), ['second', 'first', 'new-tab']);
+});
+
+test('RVW-UI-2: deleted nodes retain their former tab and position without credentials', () => {
+  const result = diffFlows(
+    [{id: 'tab1', type: 'tab', label: 'Main'},
+      {id: 'n1', type: 'inject', z: 'tab1', x: 80, y: 120, credentials: {password: 'secret'}}],
+    [{id: 'tab1', type: 'tab', label: 'Main'}]
+  );
+  assert.equal(result.changes[0].type, 'removed');
+  assert.equal(result.changes[0].tabName, 'Main');
+  assert.deepEqual(result.changes[0].position, {x: 80, y: 120});
+  assert.doesNotMatch(JSON.stringify(result), /secret|password/);
+});
+
+test('RVW-UI-5: Atlas resource changes are safe summaries relative to baseline', () => {
+  const changes = diffResources(
+    {resources: [
+      {kind: 'topic', name: 'orders', description: 'old'},
+      {kind: 'topic', name: 'legacy', password: 'never expose'}
+    ]},
+    {resources: [
+      {kind: 'topic', name: 'orders', description: 'new'},
+      {kind: 'topic', name: 'customers'}
+    ]}
+  );
+  assert.deepEqual(changes, [
+    {type: 'changed', kind: 'topic', name: 'orders'},
+    {type: 'added', kind: 'topic', name: 'customers'},
+    {type: 'removed', kind: 'topic', name: 'legacy'}
+  ]);
+  assert.doesNotMatch(JSON.stringify(changes), /description|password|never expose/);
+  assert.throws(() => diffResources({}, {resources: []}), /resources array/);
 });

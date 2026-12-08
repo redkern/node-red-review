@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- Fix Projects baseline initialization when the active project loads asynchronously or changes
+- Keep commit choices scoped to the currently active project
+- Include removed-only tabs in per-tab change counts
+- Improve browser integration checks for worker and Atlas diff parity
+
 ## 1.0.1
 
 - Added Projects HEAD and commit baseline selection

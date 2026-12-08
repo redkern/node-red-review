@@ -11,7 +11,7 @@ const problems = [];
 if (pkg.name !== '@redkern/node-red-review') problems.push('wrong package name');
 if (pkg['node-red']?.nodes) problems.push('review must not register node types');
 if (pkg['node-red']?.version !== '>=4.1.0 <6.0.0') problems.push('wrong Node-RED version range');
-if (pkg.engines?.node !== '>=22') problems.push('wrong Node.js range');
+if (pkg.engines?.node !== '^22 || ^24 || >=26') problems.push('wrong Node.js range');
 if (!pkg.repository?.url?.includes('redkern/node-red-review')) problems.push('missing repository metadata');
 if (!pkg.publishConfig?.provenance) problems.push('missing npm provenance config');
 if (pkg.publishConfig?.access !== 'public') problems.push('publishConfig.access must be public');

@@ -13,40 +13,64 @@ else {
     problems.push('editor code must use an IIFE');
   }
   const RED = {
-    plugins: {registerPlugin: () => {}},
-    settings: {theme: () => false},
+    plugins: {
+      registerPlugin: (id, definition) => { definition._ = (key) => key; RED.plugin = definition; },
+      getPlugin: () => RED.plugin
+    },
+    settings: {theme: () => projectsEnabled},
+    projects: {getActiveProject: () => activeProject},
     sidebar: {addTab: () => {}, show: () => {}},
     actions: {add: () => {}},
     nodes: {createCompleteNodeSet: () => [], eachNode: () => {}, eachWorkspace: () => {}},
-    events: {on: () => {}},
+    events: {on: (name, handler) => { eventHandlers[name] = handler; }},
     workspaces: {active: () => 'tab1'},
-    view: {reveal: () => {}},
+    view: {reveal: () => {}, annotations: {register: () => {}}, redraw: () => {}},
     _: (key) => key,
     notify: () => {}
   };
+  let projectsEnabled = false;
+  let activeProject = null;
+  const eventHandlers = {};
+  const requests = [];
   const $ = () => {
     const chain = {
       length: 0,
       append: () => chain, appendTo: () => chain, text: () => chain, empty: () => chain,
-      on: () => chain, find: () => chain, prop: () => false, val: () => '', attr: () => chain,
-      addClass: () => chain, removeClass: () => chain, css: () => chain, hide: () => chain,
+      on: () => chain, find: () => chain, prop: () => false, val: (value) => value === undefined ? '' : chain, attr: () => chain,
+      addClass: () => chain, removeClass: () => chain, removeAttr: () => chain, css: () => chain, hide: () => chain,
       show: () => chain, trigger: () => chain, select: () => chain, remove: () => chain,
-      html: () => chain, closest: () => chain, focus: () => chain
+      html: () => chain, closest: () => chain, focus: () => chain, toggleClass: () => chain,
+      toggle: () => chain, scrollIntoView: () => chain
     };
     return chain;
   };
-  $.getJSON = () => ({done: () => ({fail: () => {}})});
+  $.getJSON = (url) => {
+    requests.push(url);
+    return {done: () => ({fail: () => {}})};
+  };
   try {
     vm.runInNewContext(match[1], {RED, $, navigator: {}, window: {}, document: {head: {appendChild: () => {}}, createElement: () => ({})}, CSS: {}, setTimeout: () => 1, clearTimeout: () => {}});
+    projectsEnabled = true;
+    activeProject = {name: 'editor-check'};
+    eventHandlers['projects:load']();
+    if (!requests.includes('projects/editor-check/commits')) {
+      problems.push('project baselines are not refreshed when a project loads');
+    }
   } catch (error) {
     problems.push(`editor IIFE fails: ${error.message}`);
   }
 }
 for (const locale of ['en-US', 'uk']) {
-  const catalog = path.join(root, 'locales', locale, 'review.json');
+  const catalog = path.join(root, 'locales', locale, 'plugin.json');
   if (!fs.existsSync(catalog)) problems.push(`missing locale ${locale}`);
   else {
-    try { JSON.parse(fs.readFileSync(catalog, 'utf8')); }
+    try {
+      const messages = JSON.parse(fs.readFileSync(catalog, 'utf8'));
+      const used = [...html.matchAll(/\bt\('([^']+)'/g)].map((match) => match[1]);
+      for (const key of used) {
+        if (!(key in messages.review)) problems.push(`missing ${locale} translation key review.${key}`);
+      }
+    }
     catch (error) { problems.push(`invalid locale ${locale}: ${error.message}`); }
   }
 }

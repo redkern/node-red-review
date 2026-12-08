@@ -25,12 +25,12 @@ if (pkg.publishConfig?.access !== 'public' || pkg.publishConfig?.provenance !== 
 if (pkg.repository?.url !== 'git+https://github.com/redkern/node-red-review.git') {
   errors.push('repository.url does not match redkern/node-red-review');
 }
-if (pkg.engines?.node !== '>=22') errors.push('Node.js engine must start at 22');
+if (pkg.engines?.node !== '^22 || ^24 || >=26') errors.push('Node.js engine must be ^22 || ^24 || >=26');
 if (pkg.peerDependencies || pkg.optionalDependencies) errors.push('peer or optional dependencies are not allowed');
 if (pkg['node-red']?.nodes) errors.push('plugin must not register node types');
 if (pkg['node-red']?.version !== '>=4.1.0 <6.0.0') errors.push('Node-RED version metadata is invalid');
 
-for (const script of ['check-req-ids.js', 'check-editor.js', 'check-pack.js']) {
+for (const script of ['build-browser.js', 'check-req-ids.js', 'check-editor.js', 'check-pack.js']) {
   try {
     execFileSync(process.execPath, [path.join(__dirname, script)], {stdio: 'pipe'});
   } catch (error) {
