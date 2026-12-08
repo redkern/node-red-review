@@ -65,7 +65,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
         run: |
-          npm publish --access public --provenance || npm dist-tag add '@redkern/node-red-review@1.0.0' latest
+          VERSION="${GITHUB_REF_NAME#v}"
+          npm publish --access public --provenance || npm dist-tag add "@redkern/node-red-review@$VERSION" latest
       - name: Stable GitHub release
         if: ${{ !contains(github.ref_name, '-') }}
         env:
