@@ -1,0 +1,73 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: npm
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      ALLOW_PRERELEASE: ${{ contains(github.ref_name, '-') && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11.15.0
+      - run: npm ci
+      - name: Release identity
+        run: |
+          node -e "
+            const pkg = require('./package.json');
+            const lock = require('./package-lock.json');
+            const tag = process.env.GITHUB_REF_NAME;
+            if ('v' + pkg.version !== tag) throw new Error('tag does not match package version');
+            if (lock.version !== pkg.version || lock.packages[''].version !== pkg.version) throw new Error('lockfile version differs');
+            const repo = 'git+https://github.com/' + process.env.GITHUB_REPOSITORY + '.git';
+            if (pkg.repository?.url !== repo) throw new Error('repository.url must be ' + repo);
+          "
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run check:release
+      - run: npm run check
+      - run: git diff --exit-code
+      - run: npm pack
+      - name: Smoke install
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/redkern-node-red-review-*.tgz
+          node -e "require('@redkern/node-red-review/package.json'); require('@redkern/node-red-review/diff')"
+      - name: Pre-release to GitHub Release
+        if: contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '$0 ~ "^## " v " " {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" redkern-node-red-review-*.tgz --prerelease --title "$GITHUB_REF_NAME" --notes-file notes.md
+      - name: Publish stable to npm
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: env -u NODE_AUTH_TOKEN npm publish --access public --provenance
+      - name: Stable GitHub release
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '$0 ~ "^## " v " " {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" redkern-node-red-review-*.tgz --title "$GITHUB_REF_NAME" --notes-file notes.md

@@ -1,0 +1,229 @@
+<script type="text/javascript">
+(function () {
+    RED.plugins.registerPlugin('redkern-node-red-review', {});
+
+    const content = $('<div class="redkern-review"></div>');
+    const summary = $('<div class="redkern-review-summary"></div>').appendTo(content);
+    const toolbar = $('<div class="redkern-review-toolbar"></div>').appendTo(content);
+    const baselineSelect = $('<select aria-label="Baseline"></select>')
+        .append('<option value="deployed">deployed</option>');
+    toolbar.append(baselineSelect);
+    const hideMoved = $('<label><input type="checkbox"> Hide moved</label>').appendTo(toolbar);
+    const currentTab = $('<label><input type="checkbox"> Current tab</label>').appendTo(toolbar);
+    toolbar.append($('<button type="button" class="red-ui-button">Copy summary</button>').on('click', copySummary));
+    const list = $('<div class="redkern-review-list"></div>').appendTo(content);
+
+    let result = {changes: [], tabs: [], summary: {added: 0, removed: 0, changed: 0, moved: 0, rewired: 0}};
+    let index = -1;
+    let debounceTimer = null;
+
+    function sanitizeFlow(flows) {
+        return (Array.isArray(flows) ? flows : []).map((node) => {
+            if (!node || typeof node !== 'object') return node;
+            const copy = {};
+            Object.keys(node).sort().forEach((key) => {
+                if (!/^(_?credential|credentials?|credentialSecret)/i.test(key)) copy[key] = node[key];
+            });
+            delete copy.credentials;
+            return copy;
+        });
+    }
+
+    function currentFlows() {
+        if (typeof RED.nodes.createCompleteNodeSet === 'function') {
+            return sanitizeFlow(RED.nodes.createCompleteNodeSet({credentials: false, dimensions: true}));
+        }
+        const flows = [];
+        RED.nodes.eachNode((node) => flows.push(sanitizeFlow([node])[0]));
+        RED.nodes.eachWorkspace((workspace) => flows.push(sanitizeFlow([workspace])[0]));
+        return flows;
+    }
+
+    function projectsAvailable() {
+        return !!(RED.settings.theme('projects.enabled', false) &&
+            RED.projects && RED.projects.getActiveProject &&
+            RED.projects.getActiveProject());
+    }
+
+    function loadBaseline(done) {
+        const baseline = baselineSelect.val();
+        if (baseline === 'deployed') {
+            $.getJSON('flows').done((data) => done(Array.isArray(data) ? data : data.flows || [])).fail(() => done(null));
+            return;
+        }
+        if (!projectsAvailable()) {
+            done(null);
+            return;
+        }
+        const project = RED.projects.getActiveProject();
+        const treeish = baseline === 'HEAD' ? 'HEAD' : baselineSelect.data('commit') || 'HEAD';
+        $.getJSON(`projects/${encodeURIComponent(project.name)}/files/${encodeURIComponent(treeish)}/flows.json`)
+            .done((data) => {
+                try { done(JSON.parse(data.content || '[]')); } catch (_) { done(null); }
+            })
+            .fail(() => done(null));
+    }
+
+    function diff() {
+        if (!window.RedkernReviewDiff) return;
+        loadBaseline((before) => {
+            if (!before) {
+                summary.text(RED._('review.loadFailed'));
+                list.empty();
+                return;
+            }
+            result = window.RedkernReviewDiff.diffFlows(sanitizeFlow(before), currentFlows());
+            render();
+        });
+    }
+
+    function filteredChanges() {
+        let changes = result.changes || [];
+        if (hideMoved.find('input').prop('checked')) {
+            changes = changes.filter((change) => {
+                const types = Array.isArray(change.type) ? change.type : [change.type];
+                return !(types.length === 1 && types[0] === 'moved');
+            });
+        }
+        if (currentTab.find('input').prop('checked')) {
+            const active = RED.workspaces && RED.workspaces.active;
+            if (typeof active === 'function') {
+                const id = active();
+                if (id) changes = changes.filter((change) => change.tab === id);
+            }
+        }
+        return changes;
+    }
+
+    function primaryType(change) {
+        if (Array.isArray(change.type)) return change.type.includes('changed') ? 'changed' : change.type[0];
+        return change.type;
+    }
+
+    function render() {
+        const counts = result.summary;
+        summary.empty();
+        $('<div>').text(`${RED._('review.summary')}: +${counts.added} ~${counts.changed} →${counts.moved} ↔${counts.rewired} −${counts.removed}`)
+            .appendTo(summary);
+        list.empty();
+        if (result.tabs.length) {
+            $('<div class="redkern-review-section">').text(RED._('review.tabs')).appendTo(list);
+            result.tabs.forEach((tab) => {
+                $('<div class="redkern-review-row">').text(`${tab.name || tab.id} · ${tab.properties.join(', ')}`).appendTo(list);
+            });
+        }
+        const changes = filteredChanges();
+        $('<div class="redkern-review-section">').text(`${RED._('review.nodes')} (${changes.length})`).appendTo(list);
+        changes.forEach((change) => {
+            const row = $('<div class="redkern-review-row redkern-review-change"></div>').appendTo(list);
+            $('<span>').addClass(`redkern-review-${primaryType(change)}`).text(change.name || change.id).appendTo(row);
+            $('<small>').text(` · ${Array.isArray(change.type) ? change.type.join(', ') : change.type}`).appendTo(row);
+            row.on('click', () => revealChange(change));
+        });
+        if (!changes.length) $('<div class="redkern-review-empty">').text(RED._('review.empty')).appendTo(list);
+        highlight(changes);
+    }
+
+    function revealChange(change) {
+        if (RED.view && typeof RED.view.reveal === 'function') {
+            try { RED.view.reveal(change.id); } catch (_) {}
+        }
+        const types = Array.isArray(change.type) ? change.type : [change.type];
+        if (types.includes('changed') || types.includes('rewired')) {
+            const details = ['<b>' + $('<span>').text(change.name || change.id).html() + '</b>'];
+            if (change.properties.length) details.push('<br>' + RED._('review.properties') + ': ' + change.properties.join(', '));
+            RED.notify(details.join(''), {type: 'info', timeout: 4000});
+        }
+    }
+
+    function highlight(changes) {
+        $('.redkern-review-added,.redkern-review-changed,.redkern-review-moved,.redkern-review-removed,.redkern-review-rewired')
+            .removeClass('redkern-review-added redkern-review-changed redkern-review-moved redkern-review-removed redkern-review-rewired');
+        changes.forEach((change) => {
+            if (!change.id) return;
+            const escaped = window.CSS && CSS.escape ? CSS.escape(change.id) : change.id.replace(/"/g, '\\"');
+            $(`[id="${escaped}"]`).addClass(`redkern-review-${primaryType(change)}`);
+        });
+    }
+
+    function next(direction) {
+        const changes = filteredChanges();
+        if (!changes.length) return;
+        index = (index + direction + changes.length) % changes.length;
+        revealChange(changes[index]);
+        $($('.redkern-review-change')[index]).trigger('redkern-review-selected');
+    }
+
+    function copySummary() {
+        const text = window.RedkernReviewDiff.copySummary(result);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text);
+        } else {
+            const textarea = $('<textarea>').css({position: 'fixed', opacity: 0}).val(text).appendTo('body');
+            textarea[0].select();
+            document.execCommand('copy');
+            textarea.remove();
+        }
+        RED.notify(RED._('review.copied'), {type: 'success', timeout: 2000});
+    }
+
+    function scheduleDiff() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(diff, 500);
+    }
+
+    if (projectsAvailable()) {
+        baselineSelect.append('<option value="HEAD">HEAD</option>');
+        baselineSelect.append('<option value="commit">commit</option>');
+    } else {
+        baselineSelect.attr('title', RED._('review.projectsRequired'));
+    }
+
+    baselineSelect.on('change', diff);
+    hideMoved.on('change', render);
+    currentTab.on('change', render);
+
+    RED.actions.add('redkern-review:toggle', function () {
+        if (content.closest('.red-ui-sidebar').length) RED.sidebar.show('redkern-review');
+        else RED.sidebar.show('redkern-review');
+        diff();
+    });
+    RED.actions.add('redkern-review:next', () => next(1));
+    RED.actions.add('redkern-review:prev', () => next(-1));
+    RED.actions.add('redkern-review:baseline', () => baselineSelect.focus());
+
+    RED.sidebar.addTab({
+        id: 'redkern-review',
+        label: RED._('review.label'),
+        name: RED._('review.name'),
+        iconClass: 'fa fa-code-fork',
+        content,
+        pinned: true,
+        enableOnEdit: true,
+        onchange: function () { diff(); }
+    });
+
+    if (RED.events) {
+        ['nodes:add', 'nodes:remove', 'nodes:change', 'flows:change'].forEach((eventName) => {
+            if (typeof RED.events.on === 'function') RED.events.on(eventName, scheduleDiff);
+        });
+    }
+
+    const diffScript = document.createElement('script');
+    diffScript.src = 'redkern/review/diff.js';
+    document.head.appendChild(diffScript);
+
+    const style = document.createElement('style');
+    style.textContent =
+        '.redkern-review{padding:8px;height:100%;overflow:auto}' +
+        '.redkern-review-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}' +
+        '.redkern-review-summary{font-weight:bold;padding:6px;background:#f3f3f3;border-radius:3px}' +
+        '.redkern-review-section{margin-top:10px;font-weight:bold}' +
+        '.redkern-review-row{padding:5px 3px;border-bottom:1px solid #eee;cursor:pointer}' +
+        '.redkern-review-empty{padding:12px;color:#777}' +
+        '.redkern-review-added{color:#20a05a!important}.redkern-review-changed{color:#e09f3e!important}' +
+        '.redkern-review-moved{color:#4c78a8!important}.redkern-review-removed{color:#d64545!important}' +
+        '.redkern-review-rewired{color:#7b61a8!important}';
+    document.head.appendChild(style);
+})();
+</script>
