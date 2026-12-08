@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- Production release of the Node-RED Review plugin
+- Deployed-baseline node diff with moved and rewired node detection
+- Tab and subflow property diff, text/code diff, sidebar filters and navigation
+- Credential-safe normalize/export behavior and Markdown summary copy
+- English and Ukrainian editor catalogs
+
 ## 0.0.0
 
 - Bootstrap publication for the npm package namespace
