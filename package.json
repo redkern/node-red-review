@@ -1,6 +1,6 @@
 {
   "name": "@redkern/node-red-review",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "In-editor flow review and diff plugin for Node-RED",
   "license": "Apache-2.0",
   "author": "redkern <support@redkern.com>",

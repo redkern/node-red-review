@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Keep all Review editor UI text in English regardless of the Node-RED locale
+
 ## 1.0.2
 
 - Fix Projects baseline initialization when the active project loads asynchronously or changes

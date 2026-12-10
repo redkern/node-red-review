@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'plugin.html'), 'utf8');
 const match = html.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/);
 const problems = [];
+const catalogs = {};
 if (!match) problems.push('missing editor script');
 else {
   if (!/^\s*\(function \(\) \{/.test(match[1])) {
@@ -66,6 +67,7 @@ for (const locale of ['en-US', 'uk']) {
   else {
     try {
       const messages = JSON.parse(fs.readFileSync(catalog, 'utf8'));
+      catalogs[locale] = messages;
       const used = [...html.matchAll(/\bt\('([^']+)'/g)].map((match) => match[1]);
       for (const key of used) {
         if (!(key in messages.review)) problems.push(`missing ${locale} translation key review.${key}`);
@@ -73,6 +75,10 @@ for (const locale of ['en-US', 'uk']) {
     }
     catch (error) { problems.push(`invalid locale ${locale}: ${error.message}`); }
   }
+}
+if (catalogs['en-US'] && catalogs.uk &&
+    JSON.stringify(catalogs.uk.review) !== JSON.stringify(catalogs['en-US'].review)) {
+  problems.push('uk editor catalog must match en-US so the editor UI stays in English');
 }
 if (problems.length) {
   console.error(problems.join('\n'));
