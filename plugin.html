@@ -26,7 +26,7 @@
         .append($('<i class="fa fa-copy"></i>'))
         .on('click', copySummary));
     const list = $('<div class="redkern-review-list"></div>').appendTo(content);
-    const propertyPanel = $('<div class="redkern-review-properties"></div>').appendTo(content);
+    const propertyPanel = $('<div class="redkern-review-properties hide"></div>').appendTo(content);
 
     let result = {changes: [], tabs: [], workspaces: [], summary: {added: 0, removed: 0, changed: 0, moved: 0, rewired: 0}};
     let atlasSummary = [];
@@ -165,18 +165,21 @@
     }
 
     function render() {
+        propertyPanel.hide().empty();
         const counts = result.summary;
         summary.empty();
         const summaryItems = [
-            ['added', '+', counts.added],
-            ['changed', '~', counts.changed],
-            ['moved', '→', counts.moved],
-            ['rewired', '↔', counts.rewired],
-            ['removed', '−', counts.removed]
+            ['added', '+', counts.added, t('summaryAdded')],
+            ['changed', '~', counts.changed, t('summaryChanged')],
+            ['moved', '→', counts.moved, t('summaryMoved')],
+            ['rewired', '↔', counts.rewired, t('summaryRewired')],
+            ['removed', '−', counts.removed, t('summaryRemoved')]
         ];
-        summaryItems.forEach(([type, sign, count]) => {
+        summaryItems.forEach(([type, sign, count, label]) => {
             const item = $('<button type="button" class="redkern-review-count"></button>')
                 .attr('data-review-type', type)
+                .attr('title', `${label}: ${count}`)
+                .attr('aria-label', `${label}: ${count}`)
                 .appendTo(summary);
             $('<i class="redkern-review-count-dot"></i>').appendTo(item);
             $('<strong>').text(`${sign}${count}`).appendTo(item);
@@ -268,6 +271,7 @@
                 RED.notify(error.message || t('loadFailed'), {type: 'error', timeout: 5000});
             }
         }
+        propertyPanel.removeClass('hide').show();
         propertyPanel.empty();
         const detailTitle = $('<div class="redkern-review-detail-title"></div>').appendTo(propertyPanel);
         $('<i class="redkern-review-node-dot"></i>')
@@ -317,13 +321,36 @@
                 align: 'right',
                 show: (node) => highlightedNodes.has(node.id),
                 refresh: () => true,
+                tooltip: (node) => {
+                    const type = highlightedNodes.get(node.id);
+                    const labels = {
+                        added: t('summaryAdded'),
+                        changed: t('summaryChanged'),
+                        moved: t('summaryMoved'),
+                        rewired: t('summaryRewired'),
+                        removed: t('summaryRemoved')
+                    };
+                    return `${labels[type] || t('summary')}: ${node.name || node.id || ''}`;
+                },
                 element: (node) => {
-                    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                    circle.setAttribute('cx', 5);
+                    const svg = 'http://www.w3.org/2000/svg';
+                    const type = highlightedNodes.get(node.id);
+                    const badge = document.createElementNS(svg, 'g');
+                    badge.setAttribute('aria-label', `${type}: ${node.name || node.id || ''}`);
+                    const circle = document.createElementNS(svg, 'circle');
+                    circle.setAttribute('cx', 8);
                     circle.setAttribute('cy', 0);
-                    circle.setAttribute('r', 5);
-                    circle.setAttribute('fill', typeColor(highlightedNodes.get(node.id)));
-                    return circle;
+                    circle.setAttribute('r', 8);
+                    circle.setAttribute('fill', typeColor(type));
+                    badge.appendChild(circle);
+                    const text = document.createElementNS(svg, 'text');
+                    text.setAttribute('x', 8);
+                    text.setAttribute('y', 3);
+                    text.setAttribute('text-anchor', 'middle');
+                    text.setAttribute('dominant-baseline', 'middle');
+                    text.textContent = typeSign(type);
+                    badge.appendChild(text);
+                    return badge;
                 }
             });
             annotationRegistered = true;
@@ -339,6 +366,15 @@
         if (type === 'removed') return '#d64545';
         if (type === 'rewired') return '#7b61a8';
         return '#777';
+    }
+
+    function typeSign(type) {
+        if (type === 'added') return '+';
+        if (type === 'changed') return '~';
+        if (type === 'moved') return '→';
+        if (type === 'removed') return '−';
+        if (type === 'rewired') return '↔';
+        return '';
     }
 
     function next(direction) {
@@ -509,7 +545,7 @@
         id: 'redkern-review',
         label: t('label'),
         name: t('name'),
-        iconClass: 'fa fa-code-fork',
+        iconClass: 'fa fa-list-alt',
         content,
         pinned: true,
         enableOnEdit: true,
@@ -538,7 +574,8 @@
 
     const style = document.createElement('style');
     style.textContent =
-        '.redkern-review{height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--red-ui-secondary-background,#fff);color:var(--red-ui-primary-text-color,#333);font-family:var(--red-ui-primary-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-size:12px}' +
+        '.redkern-review{height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--red-ui-secondary-background,#fff);color:var(--red-ui-primary-text-color,#333);font-family:var(--red-ui-primary-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-size:12px;--redkern-review-added-bg:rgba(32,160,90,.12);--redkern-review-added-fg:#16834a;--redkern-review-added-border:#20a05a;--redkern-review-removed-bg:rgba(214,69,69,.12);--redkern-review-removed-fg:#b82d2d;--redkern-review-removed-border:#d64545}' +
+        'html.nr-theme-dark .redkern-review{--redkern-review-added-bg:rgba(80,200,120,.20);--redkern-review-added-fg:#79dda1;--redkern-review-added-border:#79dda1;--redkern-review-removed-bg:rgba(255,120,120,.20);--redkern-review-removed-fg:#ff9a9a;--redkern-review-removed-border:#ff9a9a}' +
         '.redkern-review-top{height:42px;min-height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:var(--red-ui-primary-background,#f0f0f0);border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
         '.redkern-review-title{display:flex;align-items:center;font-size:14px;font-weight:600}' +
         '.redkern-review-title:before{content:"";width:4px;height:16px;margin-right:8px;background:var(--red-ui-node-selected-color,#ff7f0e);border-radius:2px}' +
@@ -572,17 +609,18 @@
         '.redkern-review-selected{background:var(--red-ui-secondary-background-selected,#efefef)!important;box-shadow:inset 3px 0 var(--red-ui-node-selected-color,#ff7f0e)}' +
         '.redkern-review-deleted{color:#d64545}' +
         '.redkern-review-node-dot{width:9px;height:9px;min-width:9px;border-radius:50%;background:#777;box-shadow:0 0 0 2px #fff}' +
-        '.redkern-review-canvas-annotation circle{stroke:#fff;stroke-width:1}' +
+        '.redkern-review-canvas-annotation circle{stroke:#fff;stroke-width:2}' +
+        '.redkern-review-canvas-annotation text{fill:#fff;font-family:var(--red-ui-primary-font,Arial,sans-serif);font-size:11px;font-weight:700;pointer-events:none}' +
         '.redkern-review-properties{height:38%;min-height:150px;max-height:310px;overflow:auto;border-top:1px solid var(--red-ui-secondary-border-color,#ddd);background:var(--red-ui-secondary-background,#fff);padding:7px 9px}' +
         '.redkern-review-detail-title{height:30px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd);color:var(--red-ui-primary-text-color,#333)}' +
         '.redkern-review-detail-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
         '.redkern-review-detail-title small{margin-left:auto;color:var(--red-ui-secondary-text-color,#666)}' +
         '.redkern-review-property{padding:6px 0;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
         '.redkern-review-property strong{display:block;margin-bottom:3px;color:var(--red-ui-secondary-text-color,#666)}' +
-        '.redkern-review-before{color:#d64545;white-space:pre-wrap}.redkern-review-after{color:#20a05a;white-space:pre-wrap}' +
+        '.redkern-review-before{color:var(--redkern-review-removed-fg);white-space:pre-wrap}.redkern-review-after{color:var(--redkern-review-added-fg);white-space:pre-wrap}' +
         '.redkern-review-code-title{margin-top:7px;font-weight:600;color:var(--red-ui-secondary-text-color,#666)}' +
         '.redkern-review-code{max-height:180px;overflow:auto;margin:4px 0;background:var(--red-ui-tertiary-background,#eee);color:var(--red-ui-primary-text-color,#333);padding:8px;border-radius:3px;font-size:11px;font-family:var(--red-ui-monospace-font,monospace)}' +
-        '.redkern-review-code-added{background:#174a2a}.redkern-review-code-removed{background:#702f2f}' +
+        '.redkern-review-code-added{background:var(--redkern-review-added-bg);color:var(--redkern-review-added-fg);box-shadow:inset 2px 0 var(--redkern-review-added-border)}.redkern-review-code-removed{background:var(--redkern-review-removed-bg);color:var(--redkern-review-removed-fg);box-shadow:inset 2px 0 var(--redkern-review-removed-border)}' +
         '.redkern-review-empty{padding:12px;color:var(--red-ui-secondary-text-color,#666);text-align:center}' +
         '.redkern-review-added{background:#20a05a!important}.redkern-review-changed{background:#e09f3e!important}' +
         '.redkern-review-moved{background:#4c78a8!important}.redkern-review-removed{background:#d64545!important}' +

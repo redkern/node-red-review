@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.5
+
+- Hide the empty property panel until a changed node is selected
+- Improve diff text contrast and theme-aware light/dark colors
+- Replace the Review tab icon with a distinct list icon
+- Add labeled canvas badges and hover tooltips for change types
+
 ## 1.0.4
 
 - Adapt the Review sidebar to Node-RED editor theme variables

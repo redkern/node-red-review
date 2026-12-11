@@ -60,6 +60,26 @@ else {
   } catch (error) {
     problems.push(`editor IIFE fails: ${error.message}`);
   }
+  if (/\.redkern-review-code-added\{background:#174a2a/.test(match[1]) ||
+      /\.redkern-review-code-removed\{background:#702f2f/.test(match[1])) {
+    problems.push('code diff backgrounds must not use opaque theme-ignoring colors');
+  }
+  if (!html.includes('html.nr-theme-dark .redkern-review') ||
+      !html.includes('--redkern-review-added-bg') ||
+      !html.includes('--redkern-review-removed-bg')) {
+    problems.push('code diff colors must define separate light and dark theme variables');
+  }
+  if (!html.includes("iconClass: 'fa fa-list-alt'") || html.includes("iconClass: 'fa fa-code-fork'")) {
+    problems.push('Review sidebar must use its distinct list-alt icon');
+  }
+  if (!html.includes(".attr('title', `${label}: ${count}`)") ||
+      !html.includes(".attr('aria-label', `${label}: ${count}`)")) {
+    problems.push('Review summary counts must include hover and accessibility labels');
+  }
+  if (!html.includes("text.textContent = typeSign(type)") ||
+      !html.includes('tooltip: (node)')) {
+    problems.push('canvas review badges must use type symbols and tooltips');
+  }
 }
 for (const locale of ['en-US', 'uk']) {
   const catalog = path.join(root, 'locales', locale, 'plugin.json');
