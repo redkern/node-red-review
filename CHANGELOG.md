@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Adapt the Review sidebar to Node-RED editor theme variables
+- Improve theme-aware backgrounds, borders, text, inputs, and selection styles
+
 ## 1.0.3
 
 - Keep all Review editor UI text in English regardless of the Node-RED locale

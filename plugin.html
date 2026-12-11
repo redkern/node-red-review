@@ -5,17 +5,26 @@
     const t = (key, params) => plugin._(`review.${key}`, params);
 
     const content = $('<div class="redkern-review"></div>');
+    const top = $('<div class="redkern-review-top"></div>').appendTo(content);
+    const title = $('<div class="redkern-review-title"></div>').appendTo(top);
+    $('<span>').text(t('name')).appendTo(title);
+    const compare = $('<div class="redkern-review-compare"></div>').appendTo(top);
+    $('<span>').text(t('baselineLabel')).appendTo(compare);
+    const baselineSelect = $('<select class="redkern-review-baseline"></select>').attr('aria-label', t('baselineLabel'))
+        .append($('<option value="deployed">').text(t('deployed')));
+    compare.append(baselineSelect);
+    const commitSelect = $('<select class="hide redkern-review-commit"></select>').attr('aria-label', t('commitLabel'));
+    compare.append(commitSelect);
     const summary = $('<div class="redkern-review-summary"></div>').appendTo(content);
     const toolbar = $('<div class="redkern-review-toolbar"></div>').appendTo(content);
-    const baselineSelect = $('<select></select>').attr('aria-label', t('baselineLabel'))
-        .append($('<option value="deployed">').text(t('deployed')));
-    toolbar.append(baselineSelect);
-    const commitSelect = $('<select class="hide"></select>').attr('aria-label', t('commitLabel')).appendTo(toolbar);
-    const typeFilter = $('<select></select>').attr('aria-label', t('nodeTypeLabel'))
+    const typeFilter = $('<select class="redkern-review-type"></select>').attr('aria-label', t('nodeTypeLabel'))
         .append($('<option value="">').text(t('allTypes'))).appendTo(toolbar);
-    const hideMoved = $('<label>').append($('<input type="checkbox">')).append(` ${t('hideMoved')}`).appendTo(toolbar);
-    const currentTab = $('<label>').append($('<input type="checkbox">')).append(` ${t('currentTab')}`).appendTo(toolbar);
-    toolbar.append($('<button type="button" class="red-ui-button">').text(t('copySummary')).on('click', copySummary));
+    const filterFlags = $('<div class="redkern-review-filter-flags"></div>').appendTo(toolbar);
+    const hideMoved = $('<label>').append($('<input type="checkbox">')).append(` ${t('hideMoved')}`).appendTo(filterFlags);
+    const currentTab = $('<label>').append($('<input type="checkbox">')).append(` ${t('currentTab')}`).appendTo(filterFlags);
+    toolbar.append($('<button type="button" class="redkern-review-copy" title="' + t('copySummary') + '">')
+        .append($('<i class="fa fa-copy"></i>'))
+        .on('click', copySummary));
     const list = $('<div class="redkern-review-list"></div>').appendTo(content);
     const propertyPanel = $('<div class="redkern-review-properties"></div>').appendTo(content);
 
@@ -158,8 +167,20 @@
     function render() {
         const counts = result.summary;
         summary.empty();
-        $('<div>').text(`${t('summary')}: +${counts.added} ~${counts.changed} →${counts.moved} ↔${counts.rewired} −${counts.removed}`)
-            .appendTo(summary);
+        const summaryItems = [
+            ['added', '+', counts.added],
+            ['changed', '~', counts.changed],
+            ['moved', '→', counts.moved],
+            ['rewired', '↔', counts.rewired],
+            ['removed', '−', counts.removed]
+        ];
+        summaryItems.forEach(([type, sign, count]) => {
+            const item = $('<button type="button" class="redkern-review-count"></button>')
+                .attr('data-review-type', type)
+                .appendTo(summary);
+            $('<i class="redkern-review-count-dot"></i>').appendTo(item);
+            $('<strong>').text(`${sign}${count}`).appendTo(item);
+        });
         list.empty();
         if (result.tabs.length) {
             $('<div class="redkern-review-section">').text(t('tabs')).appendTo(list);
@@ -223,8 +244,12 @@
             .attr('data-review-index', result.changes.indexOf(change))
             .toggleClass('redkern-review-deleted', !!deleted)
             .appendTo(target);
-        $('<span>').addClass(`redkern-review-${primaryType(change)}`).text(change.name || change.id).appendTo(row);
-        $('<small>').text(` · ${Array.isArray(change.type) ? change.type.join(', ') : change.type}`).appendTo(row);
+        $('<i class="redkern-review-node-dot"></i>')
+            .addClass(`redkern-review-${primaryType(change)}`)
+            .appendTo(row);
+        const label = $('<div class="redkern-review-change-label"></div>').appendTo(row);
+        $('<span>').text(change.name || change.id).appendTo(label);
+        $('<small>').text(Array.isArray(change.type) ? change.type.join(', ') : change.type).appendTo(label);
         if (deleted) {
             $('<small>').text(` · ${change.tabName || change.tab || ''} · x ${change.position?.x || 0}, y ${change.position?.y || 0}`).appendTo(row);
         }
@@ -244,7 +269,12 @@
             }
         }
         propertyPanel.empty();
-        $('<div class="redkern-review-section">').text(change.name || change.id).appendTo(propertyPanel);
+        const detailTitle = $('<div class="redkern-review-detail-title"></div>').appendTo(propertyPanel);
+        $('<i class="redkern-review-node-dot"></i>')
+            .addClass(`redkern-review-${primaryType(change)}`)
+            .appendTo(detailTitle);
+        $('<strong>').text(change.name || change.id).appendTo(detailTitle);
+        $('<small>').text(change.nodeType || '').appendTo(detailTitle);
         if (change.propertyDiff) {
             Object.keys(change.propertyDiff).sort().forEach((key) => {
                 const diff = change.propertyDiff[key];
@@ -508,24 +538,56 @@
 
     const style = document.createElement('style');
     style.textContent =
-        '.redkern-review{padding:8px;height:100%;overflow:auto}' +
-        '.redkern-review-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}' +
-        '.redkern-review-summary{font-weight:bold;padding:6px;background:#f3f3f3;border-radius:3px}' +
-        '.redkern-review-section{margin-top:10px;font-weight:bold}' +
-        '.redkern-review-row{padding:5px 3px;border-bottom:1px solid #eee;cursor:pointer}' +
-        '.redkern-review-workspace{padding:7px 3px 4px;font-weight:bold;border-bottom:1px solid #ddd}' +
-        '.redkern-review-selected{outline:2px solid #4c78a8}' +
+        '.redkern-review{height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--red-ui-secondary-background,#fff);color:var(--red-ui-primary-text-color,#333);font-family:var(--red-ui-primary-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-size:12px}' +
+        '.redkern-review-top{height:42px;min-height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:var(--red-ui-primary-background,#f0f0f0);border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
+        '.redkern-review-title{display:flex;align-items:center;font-size:14px;font-weight:600}' +
+        '.redkern-review-title:before{content:"";width:4px;height:16px;margin-right:8px;background:var(--red-ui-node-selected-color,#ff7f0e);border-radius:2px}' +
+        '.redkern-review-compare{display:flex;align-items:center;gap:5px;color:var(--red-ui-secondary-text-color,#666);font-size:11px}' +
+        '.redkern-review select,.redkern-review-baseline,.redkern-review-commit,.redkern-review-type{height:27px;border:1px solid var(--red-ui-form-input-border-color,#ccc);border-radius:3px;background:var(--red-ui-form-input-background,#fff);color:var(--red-ui-form-text-color,var(--red-ui-primary-text-color,#333));font-size:11px;outline:none}' +
+        '.redkern-review select:focus{border-color:var(--red-ui-form-input-focus-color,#7b9eba);box-shadow:0 0 0 1px var(--red-ui-form-input-focus-color,#7b9eba)}' +
+        '.redkern-review-summary{display:flex;gap:5px;padding:8px 9px 6px;background:var(--red-ui-secondary-background,#fff);border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
+        '.redkern-review-count{flex:1;height:34px;display:flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--red-ui-secondary-border-color,#ddd);border-radius:4px;background:var(--red-ui-secondary-background,#fff);color:var(--red-ui-secondary-text-color,#666);font-size:11px;padding:0;cursor:pointer}' +
+        '.redkern-review-count strong{font-size:13px;color:var(--red-ui-primary-text-color,#333)}' +
+        '.redkern-review-count-dot{width:8px;height:8px;border-radius:50%;background:#777}' +
+        '.redkern-review-count[data-review-type="added"] .redkern-review-count-dot{background:#20a05a}' +
+        '.redkern-review-count[data-review-type="changed"] .redkern-review-count-dot{background:#e09f3e}' +
+        '.redkern-review-count[data-review-type="moved"] .redkern-review-count-dot{background:#4c78a8}' +
+        '.redkern-review-count[data-review-type="rewired"] .redkern-review-count-dot{background:#7b61a8}' +
+        '.redkern-review-count[data-review-type="removed"] .redkern-review-count-dot{background:#d64545}' +
+        '.redkern-review-toolbar{min-height:42px;display:flex;align-items:center;gap:7px;padding:6px 9px;background:var(--red-ui-secondary-background,#fff);border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
+        '.redkern-review-type{min-width:92px}' +
+        '.redkern-review-filter-flags{display:flex;align-items:center;gap:8px;flex:1;color:var(--red-ui-secondary-text-color,#666);white-space:nowrap}' +
+        '.redkern-review-filter-flags label{display:flex;align-items:center;gap:3px;font-size:11px}' +
+        '.redkern-review-filter-flags input{margin:0}' +
+        '.redkern-review-copy{width:27px;height:27px;border:1px solid var(--red-ui-form-input-border-color,#ccc);border-radius:3px;background:var(--red-ui-secondary-background,#fff);color:var(--red-ui-secondary-text-color,#666);padding:0}' +
+        '.redkern-review-copy:hover{background:var(--red-ui-secondary-background-selected,#efefef);color:var(--red-ui-primary-text-color,#333)}' +
+        '.redkern-review-list{flex:1;min-height:80px;overflow:auto;padding:6px 9px 8px;background:var(--red-ui-secondary-background,#fff)}' +
+        '.redkern-review-section{height:30px;display:flex;align-items:center;margin:2px 0;color:var(--red-ui-primary-text-color,#333);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
+        '.redkern-review-row{min-height:36px;display:flex;align-items:center;gap:7px;padding:5px 6px;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd);cursor:pointer;border-radius:3px}' +
+        '.redkern-review-row:hover{background:var(--red-ui-secondary-background-selected,#efefef)}' +
+        '.redkern-review-change-label{min-width:0;display:flex;flex-direction:column;line-height:15px}' +
+        '.redkern-review-change-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}' +
+        '.redkern-review-change-label small{color:var(--red-ui-secondary-text-color,#666);font-size:10px}' +
+        '.redkern-review-workspace{height:29px;display:flex;align-items:center;margin-top:5px;padding:0 6px;background:var(--red-ui-secondary-background-inactive,#f0f0f0);border-radius:3px;color:var(--red-ui-secondary-text-color,#666);font-weight:600}' +
+        '.redkern-review-selected{background:var(--red-ui-secondary-background-selected,#efefef)!important;box-shadow:inset 3px 0 var(--red-ui-node-selected-color,#ff7f0e)}' +
         '.redkern-review-deleted{color:#d64545}' +
+        '.redkern-review-node-dot{width:9px;height:9px;min-width:9px;border-radius:50%;background:#777;box-shadow:0 0 0 2px #fff}' +
         '.redkern-review-canvas-annotation circle{stroke:#fff;stroke-width:1}' +
-        '.redkern-review-properties{margin-top:10px;border-top:1px solid #ddd;padding-top:6px}' +
-        '.redkern-review-property{padding:5px 0;border-bottom:1px solid #eee}' +
+        '.redkern-review-properties{height:38%;min-height:150px;max-height:310px;overflow:auto;border-top:1px solid var(--red-ui-secondary-border-color,#ddd);background:var(--red-ui-secondary-background,#fff);padding:7px 9px}' +
+        '.redkern-review-detail-title{height:30px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd);color:var(--red-ui-primary-text-color,#333)}' +
+        '.redkern-review-detail-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+        '.redkern-review-detail-title small{margin-left:auto;color:var(--red-ui-secondary-text-color,#666)}' +
+        '.redkern-review-property{padding:6px 0;border-bottom:1px solid var(--red-ui-secondary-border-color,#ddd)}' +
+        '.redkern-review-property strong{display:block;margin-bottom:3px;color:var(--red-ui-secondary-text-color,#666)}' +
         '.redkern-review-before{color:#d64545;white-space:pre-wrap}.redkern-review-after{color:#20a05a;white-space:pre-wrap}' +
-        '.redkern-review-code{max-height:260px;overflow:auto;background:#111;color:#fff;padding:6px}' +
+        '.redkern-review-code-title{margin-top:7px;font-weight:600;color:var(--red-ui-secondary-text-color,#666)}' +
+        '.redkern-review-code{max-height:180px;overflow:auto;margin:4px 0;background:var(--red-ui-tertiary-background,#eee);color:var(--red-ui-primary-text-color,#333);padding:8px;border-radius:3px;font-size:11px;font-family:var(--red-ui-monospace-font,monospace)}' +
         '.redkern-review-code-added{background:#174a2a}.redkern-review-code-removed{background:#702f2f}' +
-        '.redkern-review-empty{padding:12px;color:#777}' +
-        '.redkern-review-added{color:#20a05a!important}.redkern-review-changed{color:#e09f3e!important}' +
-        '.redkern-review-moved{color:#4c78a8!important}.redkern-review-removed{color:#d64545!important}' +
-        '.redkern-review-rewired{color:#7b61a8!important}';
+        '.redkern-review-empty{padding:12px;color:var(--red-ui-secondary-text-color,#666);text-align:center}' +
+        '.redkern-review-added{background:#20a05a!important}.redkern-review-changed{background:#e09f3e!important}' +
+        '.redkern-review-moved{background:#4c78a8!important}.redkern-review-removed{background:#d64545!important}' +
+        '.redkern-review-rewired{background:#7b61a8!important}' +
+        '@media (max-width:420px){.redkern-review-filter-flags label{font-size:0}.redkern-review-filter-flags label input{font-size:12px}.redkern-review-toolbar{gap:4px}.redkern-review-type{max-width:110px}}';
     document.head.appendChild(style);
 })();
 </script>
